@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TAILORPRO 360</title>
+<style>
+:root{--bg:#eef1f6;--card:#fff;--ink:#1b2350;--line:#cfd5e4;--tape:#f4c430;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#10142a;--card:#1a2040;--ink:#eef0fa;--line:#343c66}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header{padding:12px 16px;background:var(--card);border-bottom:10px solid var(--tape)}h1{margin:0;font-size:1.3rem}
+nav{display:flex;gap:6px;overflow-x:auto;padding:8px}main{max-width:720px;margin:auto;padding:0 12px 40px}
+button,input,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:9px;min-height:44px;max-width:100%}
+button.go,button.on{background:var(--tape);border-color:var(--tape);color:#1b2350;font-weight:700}
+.box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin:8px 0;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}label{display:block;font-size:.85rem}label>*{width:100%}
+#msg{position:sticky;top:0;background:var(--tape);color:#1b2350;padding:8px 16px}#msg:empty{display:none}
+#bill{display:none}@media print{body>*{display:none}body>#bill{display:block;color:#000;white-space:pre-wrap}}
+</style>
+</head>
+<body>
+<header><h1>TAILORPRO 360</h1><small>Measure Smart. Produce Better. Manage Everything.</small></header>
+<div id="msg" role="status"></div><nav id="nav"></nav><main id="app">लोड हो रहा है…</main><pre id="bill"></pre>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const sb=supabase.createClient('https://bnwmnltegnwwdrxeeang.supabase.co','sb_publishable_j4JDCcIrVOsd3XOP0_Fwdw_TYUkdYh-');
+const STAGES=['नया ऑर्डर','माप','डिज़ाइन स्वीकृति','कपड़ा तैयारी','कटिंग','सिलाई','फ़िनिशिंग','क्वालिटी जाँच','डिलीवरी हेतु तैयार','डिलीवर'];
+const ROLES=['admin','manager','accountant','supervisor','master_tailor','cutting_master','tailor','store_manager','quality_inspector','delivery'];
+const F={'शर्ट':'लंबाई,चेस्ट,कंधा,आस्तीन,गला','पैंट':'लंबाई,कमर,हिप,इनसीम,जाँघ,घुटना,मोहरी','ब्लाउज़':'लंबाई,बस्ट,कमर,कंधा,आस्तीन,आर्महोल,गले की गहराई','कुर्ती':'लंबाई,बस्ट,कमर,हिप,कंधा,आस्तीन','लहंगा':'लंबाई,कमर,हिप','यूनिफ़ॉर्म / अन्य':'लंबाई,चेस्ट,कमर,हिप,कंधा,आस्तीन'};
+let user,me,D={},tab='home';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,x=>'&#'+x.charCodeAt(0)+';');
+const say=t=>$('#msg').textContent=t||'';
+const rs=n=>'₹'+Number(n||0).toLocaleString('en-IN');
+const is=(...r)=>r.includes(me.role)||me.role==='owner';
+const inp=(n,l,t='text',x='')=>`<label>${l}<input name="${n}" type="${t}" ${x}></label>`;
+const sel=(n,l,o,x='')=>`<label>${l}<select name="${n}" ${x}>${o}</select></label>`;
+const opts=(a,cur)=>a.map(([v,t])=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(t)}</option>`).join('');
+const form=(f,title,body,btn)=>`<form class="box" data-f="${f}" data-id="${crypto.randomUUID()}"><h3>${title}</h3><div class="grid">${body}</div><button class="go">${btn}</button></form>`;
+const cust=id=>D.customers.find(c=>c.id===id)||{};
+const total=o=>D.order_amounts.find(a=>a.order_id===o.id)?.total;
+const paid=o=>D.payments.filter(p=>p.order_id===o.id).reduce((a,p)=>a+Number(p.amount),0);
+function ok(r){if(r.error)throw r.error;return r.data}
+
+async function load(){
+ user=(await sb.auth.getSession()).data.session?.user;me=null;
+ if(user){const m=ok(await sb.from('members').select('*').eq('user_id',user.id));me=m[0];
+  if(me)for(const t of ['shops','members','customers','measurements','orders','order_amounts','payments'])
+   D[t]=ok(await sb.from(t).select('*').eq(t==='shops'?'id':'shop_id',me.shop_id))}
+ draw()}
+
+const V={
+home(){const open=D.orders.filter(o=>o.stage<9),t=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
+ const s=(l,v)=>`<div class="box">${l}<h2>${v}</h2></div>`;
+ return `<h2>${esc(D.shops[0]?.name)}</h2><div class="grid">${s('लंबित ऑर्डर',open.length)}${s('देरी वाले',open.filter(o=>o.due_date<t).length)}${s('तैयार',open.filter(o=>o.stage===8).length)}${is('admin','manager','accountant')?s('कुल बकाया',rs(D.orders.reduce((a,o)=>a+(total(o)||0)-paid(o),0))):''}</div>`},
+cust(){return (is('admin','manager','master_tailor')?form('cust','नया ग्राहक',inp('name','नाम','text','required')+inp('phone','मोबाइल','tel','required pattern="[0-9]{10}"')+inp('address','पता')+inp('note','नोट'),'जोड़ें'):'')
+ +D.customers.map(c=>`<div class="box"><b>${esc(c.name)}</b><br><a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>, <a href="https://wa.me/91${esc(c.phone)}">WhatsApp</a><br>${esc(c.address)} ${esc(c.note)}</div>`).join('')},
+meas(){return (is('admin','manager','master_tailor')&&D.customers.length?form('meas','नया माप (इंच)',sel('customer_id','ग्राहक',opts(D.customers.map(c=>[c.id,c.name+' '+c.phone])))+sel('garment','परिधान',opts(Object.keys(F).map(k=>[k,k])),'id="g"')+'<div id="mf" class="grid" style="grid-column:1/-1"></div>'+inp('note','नोट'),'सेव करें'):'')
+ +[...D.measurements].sort((a,b)=>b.taken_at.localeCompare(a.taken_at)).map(m=>`<div class="box"><b>${esc(cust(m.customer_id).name)}: ${esc(m.garment)}</b> ${m.taken_at.slice(0,10)}<br>${Object.entries(m.vals).map(([k,v])=>esc(k+' '+v)).join(', ')}<br>${esc(m.note)}</div>`).join('')},
+order(){const tailors=[['','दर्ज़ी तय नहीं'],...D.members.filter(m=>m.role==='tailor').map(m=>[m.user_id,'दर्ज़ी '+m.user_id.slice(0,6)])];
+ return (is('admin','manager')&&D.customers.length?form('order','नया ऑर्डर',sel('customer','ग्राहक',opts(D.customers.map(c=>[c.id,c.name+' '+c.phone])))+sel('garment','परिधान',opts(Object.keys(F).map(k=>[k,k])))+inp('qty','संख्या','number','min="1" value="1" required')+inp('total','कुल ₹','number','min="0" step="0.01" required')+inp('due','डिलीवरी तारीख','date','required')+inp('desc','कपड़ा / डिज़ाइन')+sel('urgent','प्राथमिकता','<option value="">सामान्य</option><option value="1">अर्जेंट</option>'),'ऑर्डर बनाएँ'):'')
+ +[...D.orders].sort((a,b)=>b.order_no-a.order_no).map(o=>{const t=total(o),money=t!==undefined,bal=money?t-paid(o):0;
+  const move=o.stage<9&&(o.tailor_id===user.id||is('admin','manager','supervisor','master_tailor','cutting_master','quality_inspector','delivery'));
+  return `<div class="box"><b>TP${o.order_no}, ${esc(cust(o.customer_id).name)}</b> ${o.urgent?'🔴':''}<br>${esc(o.garment)} × ${o.qty} ${esc(o.description)}<br>डिलीवरी ${o.due_date}<br>स्थिति: <b>${STAGES[o.stage]}</b>${money?`<br>कुल ${rs(t)}, बाकी <b>${rs(bal)}</b>`:''}<br>
+  ${move?`<button class="go" data-a="next" data-id="${o.id}">आगे: ${STAGES[o.stage+1]}</button>`:''} ${money?`<button data-a="bill" data-id="${o.id}">बिल</button>`:''}
+  ${is('admin','manager','supervisor')?sel('tailor','दर्ज़ी',opts(tailors,o.tailor_id||''),`data-order="${o.id}"`):''}
+  ${bal>0&&is('admin','manager','accountant')?`<form class="grid" data-f="pay" data-order="${o.id}" data-id="${crypto.randomUUID()}"><input name="amt" type="number" min="0.01" step="0.01" max="${bal}" placeholder="भुगतान ₹" required><button>भुगतान दर्ज करें</button></form>`:''}</div>`}).join('')},
+team(){return form('member','कर्मचारी जोड़ें',inp('uid','कर्मचारी की User ID','text','required')+sel('role','भूमिका',opts(ROLES.map(r=>[r,r]))),'जोड़ें')+D.members.map(m=>`<div class="box">${m.role}<br>${m.user_id}</div>`).join('')}
+};
+function mfields(){const g=$('#g');if(g)$('#mf').innerHTML=F[g.value].split(',').map(k=>inp('v:'+k,k,'number','step="0.25" min="0"')).join('')}
+function draw(){
+ $('#nav').innerHTML=me?[['home','डैशबोर्ड'],['cust','ग्राहक'],['meas','माप'],['order','ऑर्डर'],...(me.role==='owner'?[['team','टीम']]:[])].map(([k,l])=>`<button data-tab="${k}" class="${tab===k?'on':''}">${l}</button>`).join('')+'<button data-a="out">लॉगआउट</button>':'';
+ $('#app').innerHTML=!user?form('auth','लॉगिन',inp('email','ईमेल','email','required')+inp('password','पासवर्ड','password','required minlength="6"')+sel('mode','क्या करना है','<option value="in">लॉगिन</option><option value="up">नया खाता</option>'),'आगे बढ़ें')
+ :!me?form('shop','दुकान बनाएँ',inp('name','दुकान का नाम','text','required'),'बनाएँ')+`<div class="box">कर्मचारी हैं? दुकान न बनाएँ। यह User ID मालिक को दें:<br><b>${user.id}</b></div>`+'<button data-a="out">लॉगआउट</button>':V[tab]();
+ mfields()}
+
+async function run(fn){say('');try{await fn()}catch(e){say(e.code==='23505'?'यह रिकॉर्ड पहले से मौजूद है।':'काम नहीं हुआ: '+e.message)}}
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f)),id=f.dataset.id,btn=f.querySelector('button');btn.disabled=true;
+ run(async()=>{const k=f.dataset.f,shop_id=me?.shop_id;
+  if(k==='auth'){const c={email:d.email,password:d.password};if(d.mode==='up'){const r=ok(await sb.auth.signUp({...c,options:{emailRedirectTo:location.href}}));if(!r.session){say('पुष्टि के लिए अपना ईमेल देखें, फिर लॉगिन करें।');return}}else ok(await sb.auth.signInWithPassword(c))}
+  if(k==='shop')ok(await sb.rpc('create_shop',{p_name:d.name}));
+  if(k==='cust')ok(await sb.from('customers').insert({id,shop_id,...d}));
+  if(k==='meas'){const vals={};for(const[n,v]of Object.entries(d))if(n.startsWith('v:')&&v)vals[n.slice(2)]=Number(v);if(!Object.keys(vals).length)throw Error('कम से कम एक माप भरें।');ok(await sb.from('measurements').insert({id,shop_id,customer_id:d.customer_id,garment:d.garment,note:d.note,vals}))}
+  if(k==='order'){const m=D.measurements.filter(m=>m.customer_id===d.customer&&m.garment===d.garment).sort((a,b)=>b.taken_at.localeCompare(a.taken_at))[0];
+   ok(await sb.rpc('create_order',{p_id:id,p_shop:shop_id,p_customer:d.customer,p_measurement:m?.id??null,p_garment:d.garment,p_qty:+d.qty,p_due:d.due,p_total:+d.total,p_desc:d.desc,p_urgent:!!d.urgent}))}
+  if(k==='pay')ok(await sb.from('payments').insert({id,shop_id,order_id:f.dataset.order,amount:+d.amt}));
+  if(k==='member')ok(await sb.from('members').insert({shop_id,user_id:d.uid.trim(),role:d.role}));
+  await load()}).finally(()=>btn.disabled=false)});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.tab){tab=b.dataset.tab;say('');draw()}
+ const a=b.dataset.a,o=D.orders?.find(x=>x.id===b.dataset.id);
+ if(a==='out')run(async()=>{await sb.auth.signOut();D={};tab='home';await load()});
+ if(a==='next'){b.disabled=true;run(async()=>{ok(await sb.rpc('advance_stage',{p_order:o.id,p_from:o.stage}));await load()}).finally(()=>b.disabled=false)}
+ if(a==='bill'){const c=cust(o.customer_id);$('#bill').textContent=`${D.shops[0].name} — बिल (non-GST)\n\nऑर्डर: TP${o.order_no}\nतारीख: ${o.created_at.slice(0,10)}\nग्राहक: ${c.name} (${c.phone})\n${o.garment} × ${o.qty}\nकुल: ${rs(total(o))}\nजमा: ${rs(paid(o))}\nबाकी: ${rs(total(o)-paid(o))}\nडिलीवरी: ${o.due_date}`;print()}});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='g')mfields();
+ if(t.dataset.order&&t.name==='tailor')run(async()=>{ok(await sb.from('orders').update({tailor_id:t.value||null}).eq('id',t.dataset.order));await load()})});
+run(load);
+</script>
+</body>
+</html>
